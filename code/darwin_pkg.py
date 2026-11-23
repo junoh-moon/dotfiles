@@ -23,6 +23,7 @@ os.environ["NONINTERACTIVE"] = "1"
 TAP_PACKAGES = (
     ("formula", "kiki-ki/tap/qo"),
     ("cask", "postmelee/tap/alhangeul"),
+    ("cask", "open-tap/casks/squirreldisk"),  # disk usage analyzer
 )
 
 
