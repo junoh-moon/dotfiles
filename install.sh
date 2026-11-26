@@ -17,6 +17,11 @@ if ! transcrypt --display > /dev/null; then
 	transcrypt --cipher aes-256-cbc --password "$PASSWORD"
 fi
 
+# git worktree에서도 필터가 같은 스크립트를 찾도록 경로를 고정한다.
+# 기본값은 <git-dir>/crypt인데, worktree의 git-dir에는 crypt가 없어서 git 명령이 모두 실패한다.
+# transcrypt --flush-credentials가 이 설정도 함께 지우므로, 실행할 때마다 다시 넣는다.
+git config transcrypt.crypt-dir "$(cd "$(git rev-parse --git-common-dir)" && pwd)/crypt"
+
 transcrypt_check_file="$proj_root/.transcrypt-check"
 transcrypt_check_value='transcrypt decryption verified'
 
