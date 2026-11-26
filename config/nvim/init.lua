@@ -15,12 +15,35 @@ vim.opt.rtp:prepend(lazypath)
 -- Early settings
 -------------------------------
 vim.g.mapleader = ","
-vim.g.loaded_clipboard_provider = 1
 
 -------------------------------
--- Clipboard hook
+-- Clipboard
 -------------------------------
-vim.cmd("source ~/.clipboard/vimhooks.vim")
+-- yank는 터미널을 거쳐 로컬(맥) 클립보드까지 나간다.
+vim.o.clipboard = "unnamedplus"
+if vim.env.TMUX then
+  -- tmux 버퍼를 공유 저장소로 쓴다. -w가 OSC 52로 바깥 터미널의 클립보드까지 보낸다.
+  -- 로컬 클립보드를 읽어 오지는 않는다. 맥에서 복사한 내용은 터미널의 붙여넣기(Cmd+V)로 넣는다.
+  local copy = { "tmux", "load-buffer", "-w", "-" }
+  local paste = { "tmux", "save-buffer", "-" }
+  vim.g.clipboard = {
+    name = "tmux",
+    copy = { ["+"] = copy, ["*"] = copy },
+    paste = { ["+"] = paste, ["*"] = paste },
+  }
+elseif vim.env.SSH_TTY then
+  -- tmux 없는 SSH: 복사만 OSC 52로 보낸다.
+  -- 붙여넣기는 터미널에 클립보드를 요청하지 않고 nvim 레지스터를 쓴다.
+  local osc52 = require("vim.ui.clipboard.osc52")
+  local function paste()
+    return { vim.fn.split(vim.fn.getreg(""), "\n"), vim.fn.getregtype("") }
+  end
+  vim.g.clipboard = {
+    name = "osc52",
+    copy = { ["+"] = osc52.copy("+"), ["*"] = osc52.copy("*") },
+    paste = { ["+"] = paste, ["*"] = paste },
+  }
+end
 
 -------------------------------
 -- Plugins
