@@ -15,7 +15,8 @@ copy_to_clipboard() {
 }
 
 if [ -n "$TMUX" ]; then
-	tee >(tmux load-buffer -) | copy_to_clipboard
+	# tmux 버퍼에 넣고, -w가 OSC 52로 바깥 터미널의 클립보드까지 보낸다.
+	tmux load-buffer -w -
 else
 	copy_to_clipboard
 fi
