@@ -21,6 +21,14 @@ daemon_auto_start = false
 
 [tui]
 alternate_screen = "never"
+status_line = [
+  "model-with-reasoning",
+  "current-dir",
+  "context-window-size",
+  "context-remaining",
+  "permissions",
+  "approval-mode",
+]
 
 # Bash 도구의 명령을 `exec bash -c`로 감싸서 실행
 [[hooks.PreToolUse]]
