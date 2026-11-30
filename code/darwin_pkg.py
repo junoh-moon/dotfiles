@@ -17,13 +17,18 @@ from util import (
 os.environ["PATH"] = f'/usr/local/bin:/opt/homebrew/bin:{os.environ["PATH"]}'
 os.environ["NONINTERACTIVE"] = "1"
 
-# Packages from third-party taps, as (brew trust option, fully qualified name).
+# Third-party packages as (brew trust option, full package name, brew tap arguments).
 # Homebrew refuses to load them until the tap or the package itself is trusted,
 # so DarwinPreparation taps and trusts these before any installation happens.
 TAP_PACKAGES = (
-    ("formula", "kiki-ki/tap/qo"),
-    ("cask", "postmelee/tap/alhangeul"),
-    ("cask", "open-tap/casks/squirreldisk"),  # disk usage analyzer
+    ("formula", "kiki-ki/tap/qo", "kiki-ki/tap"),
+    (
+        "formula",
+        "hoyaaaa/trackpointd/trackpointd",
+        "hoyaaaa/trackpointd https://github.com/hoyaaaa/trackpoint-daemon-macos",
+    ),
+    ("cask", "postmelee/tap/alhangeul", "postmelee/tap"),
+    ("cask", "open-tap/casks/squirreldisk", "open-tap/casks"),  # disk usage analyzer
 )
 
 
@@ -34,7 +39,7 @@ def tap_of(full_name: str) -> str:
 
 def tap_packages(kind: str) -> list[str]:
     "Lists fully qualified names of the tap packages of the given kind"
-    return [name for tap_kind, name in TAP_PACKAGES if tap_kind == kind]
+    return [name for tap_kind, name, _ in TAP_PACKAGES if tap_kind == kind]
 
 
 class DarwinPreparation(Script):
@@ -55,11 +60,12 @@ class DarwinPreparation(Script):
         return
 
     def _add_taps(self):
-        for tap in sorted({tap_of(name) for _, name in TAP_PACKAGES}):
+        taps = {tap_of(name): arguments for _, name, arguments in TAP_PACKAGES}
+        for tap, arguments in sorted(taps.items()):
             if tap in self._tapped:
                 print(f"Skipping tap {tap} - already tapped")
                 continue
-            self.shell.exec(f"Tapping {tap}", f"brew tap {tap}")
+            self.shell.exec(f"Tapping {tap}", f"brew tap {arguments}")
         return
 
     def _trust_taps(self):
@@ -67,7 +73,7 @@ class DarwinPreparation(Script):
         Homebrew ignores packages from untrusted taps, which makes both the
         installation and the `brew list` based idempotency check fail.
         """
-        for kind, name in TAP_PACKAGES:
+        for kind, name, _ in TAP_PACKAGES:
             if name in self._trusted or tap_of(name) in self._trusted:
                 print(f"Skipping trust {name} - already trusted")
                 continue

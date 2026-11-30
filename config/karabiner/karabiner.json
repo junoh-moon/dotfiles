@@ -1,5 +1,5 @@
 {
-    "global": { "check_for_updates_on_startup": false },
+    "global": { "check_for_updates_on_startup": false, "enable_cgeventtap_fallback": true },
     "profiles": [
         {
             "complex_modifications": {
@@ -2447,7 +2447,7 @@
                         "product_id": 24801,
                         "vendor_id": 6127
                     },
-                    "ignore": false,
+                    "ignore": true,
                     "mouse_flip_horizontal_wheel": true,
                     "mouse_flip_vertical_wheel": true
                 },
@@ -2488,7 +2488,7 @@
                         "product_id": 24814,
                         "vendor_id": 6127
                     },
-                    "ignore": false,
+                    "ignore": true,
                     "mouse_flip_horizontal_wheel": true,
                     "mouse_flip_vertical_wheel": true
                 }
