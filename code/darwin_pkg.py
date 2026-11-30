@@ -296,6 +296,14 @@ class Mac(Script, GithubDownloadable):
             "Importing itsycal configuration",
             f"defaults import com.mowglii.ItsycalApp {self.HOME}/.config/itsycal/config.plist",
         )
+        self.shell.exec_list(
+            "Applying TrackPointD preferences",
+            "defaults write com.user.trackpointd tpFnLock -bool true",
+            "defaults write com.user.trackpointd tpF18Enabled -bool false",
+            "defaults write com.user.trackpointd tpSwapEnabled -bool false",
+            "defaults write com.user.trackpointd tpF12Mode -int 0",
+            "defaults write com.user.trackpointd com.apple.swipescrolldirection -bool false",
+        )
 
     def _install_casks(self):
         casks = [
