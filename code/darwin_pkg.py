@@ -276,10 +276,9 @@ class Mac(Script, GithubDownloadable):
         )
 
         # qView's cask is disabled by Homebrew since the app is unsigned.
-        # TODO: use jurplel/homebrew-tap once its cask PR #7 is merged.
-        self.shell.exec_list(
-            "Installing qView",
-            *self.github_dl_dmg_cmds("jurplel/qView", "qView-[0-9.]*.dmg", "qView.app"),
+        self.github_install_dmg("jurplel/qView", "qView-[0-9.]*.dmg", "qView.app")
+        self.github_install_dmg(
+            "junoh-moon/edge-pip-macos", "Edge-PiP-[0-9.]*-macOS.dmg", "Edge PiP.app"
         )
 
         self._install_casks()
