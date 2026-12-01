@@ -135,15 +135,14 @@ class DarwinPackageManager(PackageManager):
             "htop",
             "jq",
             "k9s",
-            "lbzip2",
             "llvm",
             "macchina",
             "make",
             "mmv",
             "multitail",
-            "neofetch",
             "num-utils",
             "parallel",
+            "pbzip2",
             "pigz",
             "pixz",
             "poppler",
@@ -163,7 +162,7 @@ class DarwinPackageManager(PackageManager):
             "translate-shell",
             "tree",
             "tty-clock",
-            "tldr",
+            "tlrc",  # tldr client
             "unzip",
             "viddy",
             "vim",
@@ -276,6 +275,13 @@ class Mac(Script, GithubDownloadable):
             ),
         )
 
+        # qView's cask is disabled by Homebrew since the app is unsigned.
+        # TODO: use jurplel/homebrew-tap once its cask PR #7 is merged.
+        self.shell.exec_list(
+            "Installing qView",
+            *self.github_dl_dmg_cmds("jurplel/qView", "qView-[0-9.]*.dmg", "qView.app"),
+        )
+
         self._install_casks()
         NodeInstaller(self.args).run()
 
@@ -329,11 +335,10 @@ class Mac(Script, GithubDownloadable):
             "keka",
             "krita",  # mspaint alternative
             "microsoft-edge",
-            "--no-quarantine middleclick",
+            "middleclick",
             "musicbrainz-picard",  # music metadata editor
             "notion",
             "orbstack",  # docker desktop alternative
-            "qview",
             "raycast",
             "rectangle",
             "visual-studio-code",
@@ -345,11 +350,8 @@ class Mac(Script, GithubDownloadable):
         casks += tap_packages("cask")
 
         for cask in casks:
-            # 특수 옵션이 있는 cask 처리
-            cask_name = cask.split()[-1] if "--no-quarantine" in cask else cask
-
-            if cask_name in self._installed_casks:
-                print(f"Skipping {cask_name} - already installed")
+            if cask in self._installed_casks:
+                print(f"Skipping {cask} - already installed")
                 continue
 
             self.shell.exec(

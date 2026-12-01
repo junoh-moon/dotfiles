@@ -28,9 +28,9 @@ class FileLinker(Script):
         }[True]
         self.shell.exec_list(
             "Enabling tar to parallelize archiving files",
-            f"ln -sf {tool_dir}/lbzip2 {HOME}/.local/bin/bzip2",
-            f"ln -sf {tool_dir}/lbzip2 {HOME}/.local/bin/bunzip2",
-            f"ln -sf {tool_dir}/lbzip2 {HOME}/.local/bin/bzcat",
+            f"ln -sf {tool_dir}/pbzip2 {HOME}/.local/bin/bzip2",
+            f"ln -sf {tool_dir}/pbzip2 {HOME}/.local/bin/bunzip2",
+            f"ln -sf {tool_dir}/pbzip2 {HOME}/.local/bin/bzcat",
             f"ln -sf {tool_dir}/pigz {HOME}/.local/bin/gzip",
             f"ln -sf {tool_dir}/pigz {HOME}/.local/bin/gunzip",
             f"ln -sf {tool_dir}/pigz {HOME}/.local/bin/gzcat",

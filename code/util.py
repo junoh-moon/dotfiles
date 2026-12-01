@@ -42,6 +42,20 @@ class GithubDownloadable:
             return "false"
         return f"curl -L {link} -o {fullpath} && chmod +x {fullpath}"
 
+    def github_dl_dmg_cmds(self, user_repo: str, suffix: str, app: str):
+        "Commands to install `app` from a release dmg, for `Shell.exec_list`"
+        link = self.get_download_link(user_repo, suffix)
+        if not link:
+            return ["false"]
+        mnt = "/Volumes/github-dmg"
+        return [
+            f"hdiutil attach -quiet -nobrowse -readonly -mountpoint {mnt} {link}",
+            f"[ -d {mnt}/{app} ] && rm -rf /Applications/{app}",
+            f"ditto {mnt}/{app} /Applications/{app}",
+            f"xattr -dr com.apple.quarantine /Applications/{app}",
+            f"hdiutil detach -quiet {mnt}",
+        ]
+
     def get_download_link(self, user_repo: str, suffix: str):
         cmd = f"""curl -s https://api.github.com/repos/{user_repo}/releases/latest |
             grep browser_download_url | 
