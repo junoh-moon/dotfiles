@@ -33,7 +33,29 @@ mkdir -p "$dir" && chmod 700 "$dir" || exit 1
 find "$dir" -type f -mtime +0 -exec rm -f {} +
 
 file="$(mktemp "$dir/XXXXXX")" || exit 1
-if err="$(xclip -selection clipboard -t image/png -o 2>&1 > "$file")" && [ -s "$file" ] &&
+# Ghostty에 포커스가 있으면 XQuartz가 CLIPBOARD_MANAGER로만 PNG를 제공할 수 있다.
+read_png() {
+	if xclip -selection clipboard -t image/png -o > "$file" 2>/dev/null && [ -s "$file" ]; then
+		return 0
+	fi
+	/usr/bin/python3 - > "$file" <<'PYTHON'
+import sys
+import tkinter
+
+root = tkinter.Tk()
+root.withdraw()
+try:
+    data = root.tk.call("selection", "get", "-selection", "CLIPBOARD_MANAGER", "-type", "image/png")
+    png = root.tk.call("binary", "format", "c*", data)
+except tkinter.TclError:
+    sys.exit("No PNG on the clipboard")
+if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+    sys.exit("Invalid clipboard PNG")
+sys.stdout.buffer.write(png)
+PYTHON
+}
+
+if err="$(read_png 2>&1)" && [ -s "$file" ] &&
 	mv "$file" "$file.png"; then
 	echo "$file.png"
 else

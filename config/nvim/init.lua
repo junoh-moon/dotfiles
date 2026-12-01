@@ -36,7 +36,13 @@ elseif vim.env.SSH_TTY then
   -- 붙여넣기는 터미널에 클립보드를 요청하지 않고 nvim 레지스터를 쓴다.
   local osc52 = require("vim.ui.clipboard.osc52")
   local function paste()
-    return { vim.fn.split(vim.fn.getreg(""), "\n"), vim.fn.getregtype("") }
+    local lines = vim.fn.getreg('"', 1, 1)
+    local regtype = vim.fn.getregtype('"'):sub(1, 1)
+    -- 줄·블록 레지스터의 마지막 개행을 clipboard provider 형식으로 돌려준다.
+    if regtype == "V" or regtype == "\22" then
+      table.insert(lines, "")
+    end
+    return { lines, regtype }
   end
   vim.g.clipboard = {
     name = "osc52",
