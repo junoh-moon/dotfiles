@@ -15,7 +15,7 @@ paste_from_clipboard() {
 }
 
 if [ -n "$TMUX" ]; then
-	tmux save-buffer -p 2>/dev/null || paste_from_clipboard
+	tmux save-buffer - 2>/dev/null || paste_from_clipboard
 else
 	paste_from_clipboard
 fi

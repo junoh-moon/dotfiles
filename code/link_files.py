@@ -75,19 +75,6 @@ class FileLinker(Script):
             f"ln -nfs $(which pip3) {HOME}/.local/bin/pip",
         )
 
-        if not os.path.islink(f"{HOME}/.clipboard"):
-            self.shell.exec(
-                "Linking .clipboard",
-                f"""
-                if [ -L {HOME}/.clipboard ];then
-                    unlink {HOME}/.clipboard;
-                else
-                    rm -rf {HOME}/.clipboard;
-                fi && \
-                ln -s {self.proj_root}/clipboard {HOME}/.clipboard
-                """,
-            )
-
         WIN_CONV_PATH = f"{HOME}/.win_env_conv.shrc"
         if self._is_wsl() and not os.path.exists(WIN_CONV_PATH):
             self.shell.exec_list(

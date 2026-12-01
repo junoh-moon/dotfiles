@@ -100,6 +100,7 @@ class DebianPackageManager(PackageManager):
             "python3",
             "python3-dev",
             "python3-pip",
+            "python3-tk",
             "python3-venv",
             "python-is-python3",
             "qpdf",
@@ -121,6 +122,7 @@ class DebianPackageManager(PackageManager):
             "vim",
             "wget",
             "w3m",
+            "xclip",
             "zip",
             "zsh",
         ]
