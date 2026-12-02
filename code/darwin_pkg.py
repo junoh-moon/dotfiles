@@ -22,11 +22,6 @@ os.environ["NONINTERACTIVE"] = "1"
 # so DarwinPreparation taps and trusts these before any installation happens.
 TAP_PACKAGES = (
     ("formula", "kiki-ki/tap/qo", "kiki-ki/tap"),
-    (
-        "formula",
-        "hoyaaaa/trackpointd/trackpointd",
-        "hoyaaaa/trackpointd https://github.com/hoyaaaa/trackpoint-daemon-macos",
-    ),
     ("cask", "postmelee/tap/alhangeul", "postmelee/tap"),
     ("cask", "open-tap/casks/squirreldisk", "open-tap/casks"),  # disk usage analyzer
 )
@@ -279,6 +274,9 @@ class Mac(Script, GithubDownloadable):
         self.github_install_dmg("jurplel/qView", "qView-[0-9.]*.dmg", "qView.app")
         self.github_install_dmg(
             "junoh-moon/edge-pip-macos", "Edge-PiP-[0-9.]*-macOS.dmg", "Edge PiP.app"
+        )
+        self.github_install_dmg(
+            "junoh-moon/trackpoint-daemon-macos", "TrackPointD.dmg", "TrackPointD.app"
         )
 
         self._install_casks()

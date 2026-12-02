@@ -53,7 +53,7 @@ class GithubDownloadable:
             f"Installing {app}",
             f"hdiutil attach -quiet -nobrowse -readonly -mountpoint {mnt} {link or ''}",
             f'ditto "{mnt}/{app}" "/Applications/{app}"',
-            f'xattr -dr com.apple.quarantine "/Applications/{app}"',
+            f'/usr/bin/xattr -dr com.apple.quarantine "/Applications/{app}"',
             f"hdiutil detach -quiet {mnt}",
         )
 
