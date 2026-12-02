@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Open an SSH session that can request data from this machine's clipboard."""
+
+import argparse
+import contextlib
+import os
+from pathlib import Path
+import re
+import secrets
+import select
+import shutil
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+
+# The master holds stdin open for the session. If the transport dies, sshd
+# closes this pipe and the remote shell also removes the forwarding socket.
+GUARD = '''\
+umask 077
+d=$(mktemp -d /tmp/clipssh.XXXXXXXXXX) || exit 1
+trap 'rm -f "$d/clipboard"; rmdir "$d"' EXIT
+trap 'exit 1' HUP INT TERM
+printf '%s\\n' "$d"
+cat >/dev/null
+'''
+
+
+def gui_display(directory, cleanup):
+    xbin = '/opt/X11/bin'
+    xephyr = shutil.which('Xephyr') or os.path.join(xbin, 'Xephyr')
+    xauth = shutil.which('xauth') or os.path.join(xbin, 'xauth')
+    auth = Path(directory) / 'Xauthority'
+    auth.touch(mode=0o600)
+    cookie = secrets.token_hex(16)
+    def add_cookie(display):
+        subprocess.run([xauth, '-f', auth, 'source', '-'],
+                       input=f'add {display} . {cookie}\n', text=True, check=True)
+    add_cookie(':0')  # Xephyr loads the cookie before reporting the allocated display number.
+    rd, wr = os.pipe()
+    with os.fdopen(rd, 'rb') as ready:
+        try:
+            server = cleanup.enter_context(subprocess.Popen(
+                [xephyr, '-displayfd', str(wr), '-auth', auth, '-nolisten', 'tcp',
+                 '-resizeable', '-screen', '1100x750', '-title', 'clipssh'],
+                pass_fds=(wr,), stdin=subprocess.DEVNULL))
+            cleanup.callback(server.terminate)
+        finally:
+            os.close(wr)
+        if not select.select([ready], [], [], 15)[0]:
+            raise RuntimeError('private X11 display did not start')
+        number = ready.readline().strip()
+        if not number.isdigit():
+            raise RuntimeError('Xephyr requires an accessible local X11 display')
+    display = ':' + number.decode()
+    add_cookie(display)
+    return dict(os.environ, DISPLAY=display, XAUTHORITY=str(auth))
+
+
+def connect(args):
+    with tempfile.TemporaryDirectory(prefix='clipssh.', dir='/tmp') as directory, \
+            contextlib.ExitStack() as cleanup:
+        local = Path(directory) / 'clipboard'
+        helper = Path(__file__).resolve().with_name('clipboard')
+        # Distribution GTK bindings live in the system Python, outside pyenv.
+        python = sys.executable
+        if sys.platform.startswith('linux') and os.path.isfile('/usr/bin/python3'):
+            python = '/usr/bin/python3'
+        log_path = Path(directory) / 'broker.log'
+        broker_log = cleanup.enter_context(log_path.open('wb'))
+        broker = cleanup.enter_context(subprocess.Popen(
+            [python, helper, '_serve', local], stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=broker_log, start_new_session=True))
+
+        def stop_broker():
+            # Include any native reader still streaming into a disconnected socket.
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(broker.pid, signal.SIGTERM)
+        cleanup.callback(stop_broker)
+        deadline = time.monotonic() + 30
+        while not local.is_socket():
+            if broker.poll() is not None or time.monotonic() >= deadline:
+                detail = log_path.read_text(errors='replace').strip()
+                raise RuntimeError(detail or 'could not start the local clipboard service')
+            time.sleep(0.02)
+
+        ssh = ['ssh', '-S', str(Path(directory) / 'ssh'), '-o', 'RemoteCommand=none']
+        env = None
+        if args.gui:
+            env = gui_display(directory, cleanup)
+            ssh.append('-Y')
+        master = cleanup.enter_context(subprocess.Popen(
+            ssh + ['-M', '-T', '-o', 'ControlPersist=no', '--', args.host,
+                   '/bin/sh -c ' + shlex.quote(GUARD)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env))
+        # Close the guard's stdin first, giving it time to clean up the NAS.
+        def stop_master():
+            master.stdin.close()
+            try:
+                master.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                master.kill()
+        cleanup.callback(stop_master)
+
+        remote = master.stdout.readline(128).decode('ascii', errors='replace').rstrip('\n')
+        if not re.fullmatch(r'/tmp/clipssh\.[A-Za-z0-9]{10}', remote):
+            raise RuntimeError('could not create the private remote clipboard directory')
+        endpoint = remote + '/clipboard'
+        forward = f'{endpoint}:{local}'
+        # Existing configured forwards are already on the master.
+        subprocess.run(ssh + ['-F', '/dev/null', '-O', 'forward', '-R', forward, '--', args.host],
+                       stdin=subprocess.DEVNULL, check=True)
+
+        # Keep ssh's remote command convention (a shell command string). A new
+        # tmux client inherits the endpoint even when it attaches to an old pane.
+        command = 'exec env DOTFILES_CLIPBOARD_SOCKET=' + endpoint + ' '
+        if args.gui:
+            command += '/usr/bin/python3 "$HOME/.local/bin/clipboard" _gui '
+            if not args.command:
+                command += 'xterm -xrm "XTerm*selectToClipboard: true" -e '
+        command += '"$SHELL" '
+        command += '-c ' + shlex.quote(' '.join(args.command)) if args.command else '-l'
+        tty = args.tty or ('-t' if not args.command and sys.stdin.isatty() else '-T')
+        # A dead master must not silently reconnect without the clipboard forward.
+        session = ssh + ['-o', 'ControlMaster=no', '-o', 'ProxyCommand=false',
+                         '-o', 'ClearAllForwardings=yes', tty, '--', args.host, command]
+        return subprocess.run(session, env=env).returncode
+
+
+def interrupted(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--gui', action='store_true', help='open a private X11 desktop with native clipboard paste (requires Xephyr)')
+    tty = parser.add_mutually_exclusive_group()
+    tty.add_argument('-t', dest='tty', action='store_const', const='-t', help='request a remote terminal')
+    tty.add_argument('-tt', dest='tty', action='store_const', const='-tt', help='force a remote terminal')
+    tty.add_argument('-T', dest='tty', action='store_const', const='-T', help='disable the remote terminal')
+    parser.add_argument('host', help='SSH destination or host alias')
+    parser.add_argument('command', nargs=argparse.REMAINDER, help='optional remote shell command, as for ssh')
+    args = parser.parse_args()
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, interrupted)
+    try:
+        return connect(args)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f'clipssh: {error}\n')
+
+
+if __name__ == '__main__':
+    sys.exit(main())
