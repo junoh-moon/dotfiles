@@ -22,7 +22,7 @@ class SshKey(Script):
             "Setting up ssh key",
             f'touch "{self.proj_root}"/.ssh/known_hosts',
             f'touch "{self.proj_root}"/.ssh/authorized_keys',
-            f"cat {HOME}/.ssh/id_ed25519.pub >> {HOME}/.ssh/authorized_keys",  # Simplify ssh-copy-id procedure
+            f'grep -qxF "$(cat {HOME}/.ssh/id_ed25519.pub)" {HOME}/.ssh/authorized_keys || cat {HOME}/.ssh/id_ed25519.pub >> {HOME}/.ssh/authorized_keys',  # Simplify ssh-copy-id procedure
             f"chmod 600 {HOME}/.ssh/config",
             f"chmod 600 {HOME}/.ssh/id_ed25519",
             f"chmod 600 {HOME}/.ssh/authorized_keys",
