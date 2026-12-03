@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+"""Read the clipboard shared by the client attached to this shell or tmux pane."""
+
+import argparse
+import base64
+import contextlib
+import fcntl
+import functools
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import socket
+import socketserver
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+
+SCRIPTS = Path(__file__).resolve().parent
+PROVIDERS = SCRIPTS.parent / 'clipboard'
+SOCKET_ENV = 'DOTFILES_CLIPBOARD_SOCKET'
+
+
+def client_environment(pid):
+    if pid < 1:
+        raise ValueError('invalid tmux client PID')
+    if sys.platform == 'darwin':
+        # KERN_PROCARGS2 contains argc, the executable path, padding, argv, then envp.
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        mib = (ctypes.c_int * 3)(1, 49, pid)
+        size = ctypes.c_size_t()
+        if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) < 0:
+            raise OSError('cannot read the tmux client environment')
+        buf = ctypes.create_string_buffer(size.value)
+        if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) < 0:
+            raise OSError('cannot read the tmux client environment')
+        data = buf.raw[:size.value]
+        argc = int.from_bytes(data[:4], sys.byteorder)
+        entries = data[4:].partition(b'\0')[2].lstrip(b'\0').split(b'\0')[argc:]
+    else:
+        entries = Path(f'/proc/{pid}/environ').read_bytes().split(b'\0')
+    env = dict(os.fsdecode(x).split('=', 1) for x in entries if b'=' in x)
+    if not env:
+        raise ValueError('tmux client environment is unavailable')
+    return env
+
+
+def client_source(pid, tmux_register=False):
+    """An old tmux pane's environment belongs to the SSH session that created it."""
+    if pid is None and os.environ.get('TMUX'):
+        pane = os.environ.get('TMUX_PANE')
+        listing = subprocess.check_output(
+            ['tmux', 'list-clients', '-F', '#{pane_id} #{client_pid} #{client_readonly}'],
+            text=True)
+        pids = [int(row[1]) for line in listing.splitlines() if len(row := line.split()) == 3
+                and row[0] == pane and row[2] == '0']
+        if len(pids) != 1:
+            if tmux_register and not any(client_environment(p).get(SOCKET_ENV) for p in pids):
+                return None, None
+            raise ValueError('expected one writable client viewing this tmux pane')
+        pid = pids[0]
+    env = os.environ if pid is None else client_environment(pid)
+    if env.get(SOCKET_ENV):
+        if not os.path.isabs(env[SOCKET_ENV]):
+            raise ValueError('expected an absolute clipboard socket path')
+        return env[SOCKET_ENV], env
+    if not (env.get('SSH_CONNECTION') or env.get('SSH_TTY')):
+        if sys.platform == 'darwin':
+            return 'native', env
+        if is_wsl():
+            if env.get('WSL_INTEROP'):
+                os.environ['WSL_INTEROP'] = env['WSL_INTEROP']
+            return 'native', env
+    return None, env
+
+
+def json_line(value):
+    return (json.dumps(value, separators=(',', ':')) + '\n').encode()
+
+
+def receive(stream, limit):
+    line = stream.readline(limit + 1)
+    if not line.endswith(b'\n') or len(line) > limit:
+        raise ValueError('incomplete or oversized clipboard header')
+    value = json.loads(line)
+    if not isinstance(value, dict):
+        raise ValueError('invalid clipboard header')
+    return value
+
+
+def is_wsl():
+    return 'microsoft' in os.uname().release.lower() or bool(os.environ.get('WSL_INTEROP'))
+
+
+@functools.lru_cache(maxsize=None)  # wslpath would otherwise run once per request.
+def native_command():
+    if sys.platform == 'darwin':
+        return ['/usr/bin/osascript', '-l', 'JavaScript', PROVIDERS / 'macos.js']
+    if is_wsl():
+        script = subprocess.check_output(
+            ['wslpath', '-w', PROVIDERS / 'windows.ps1'], text=True).rstrip('\n')
+        return ['powershell.exe', '-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy',
+                'Bypass', '-File', script]
+    return None
+
+
+def native_args(command, request):
+    data = json.dumps(request, ensure_ascii=True)
+    if command[0] == 'powershell.exe':
+        data = base64.b64encode(data.encode()).decode()
+    return [*command, data]
+
+
+def serve(path, respond):
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            try:
+                self.connection.settimeout(15)
+                request = receive(self.rfile, 32768)
+                self.connection.settimeout(None)
+                if request.get('op') not in ('list', 'read', 'text', 'file'):
+                    raise ValueError('unknown clipboard operation')
+            except (OSError, ValueError) as error:
+                self.wfile.write(json_line({'ok': False, 'error': str(error)}))
+                return
+            # respond owns the header. A failed transfer after that header must end at EOF.
+            try:
+                respond(request, self.wfile)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    class Server(socketserver.ThreadingUnixStreamServer):
+        daemon_threads = True
+
+    with Server(path, Handler) as server:
+        server.serve_forever()
+
+
+def start_server(path):
+    command = native_command()
+    if command is None:
+        linux = runpy.run_path(str(PROVIDERS / 'x11.py'))
+        return linux['serve_linux'](path, serve)
+    if not shutil.which(command[0]):
+        raise ValueError(f'{command[0]} is unavailable on this clipboard owner')
+
+    def respond(request, output):
+        subprocess.run(native_args(command, request), stdout=output, stdin=subprocess.DEVNULL)
+
+    serve(path, respond)
+
+
+@contextlib.contextmanager
+def response(source, request):
+    with contextlib.ExitStack() as stack:
+        if source == 'native':
+            child = stack.enter_context(subprocess.Popen(
+                native_args(native_command(), request), stdout=subprocess.PIPE))
+            stack.callback(child.stdout.close)
+            stream = child.stdout
+        else:
+            if not source:
+                raise ValueError('connect from the clipboard owner with clipssh first')
+            connection = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+            connection.settimeout(60)  # idle limit; a progressing large transfer may take longer
+            connection.connect(source)
+            connection.sendall(json_line(request))
+            stream = stack.enter_context(connection.makefile('rb'))
+        header = receive(stream, 8 * 1024 * 1024)
+        if header.get('ok') is not True:
+            raise ValueError(header.get('error', 'clipboard request failed'))
+        yield header, stream
+
+
+def copy_payload(header, stream, destination):
+    remaining = header.get('size')
+    if type(remaining) is not int or remaining < 0:
+        raise ValueError('invalid clipboard payload size')
+    while remaining:
+        chunk = stream.read(min(1024 * 1024, remaining))
+        if not chunk:
+            raise ValueError('clipboard transfer ended before all bytes arrived')
+        destination.write(chunk)
+        remaining -= len(chunk)
+
+
+def readable(item, target):
+    return target in item['types'] and target not in item.get('unreadableTypes', [])
+
+
+def file_representation(item, image_only):
+    if 'fileName' in item:
+        return {'op': 'file'}, item['fileName']
+    if item.get('fileReference'):
+        raise ValueError('clipboard file is unavailable or is not a regular file')
+    target = item.get('imageType' if image_only else 'preferredType')
+    if not readable(item, target):
+        readable_types = [t for t in item['types'] if readable(item, t)]
+        if not readable_types:
+            raise ValueError('clipboard item offers no readable byte representation')
+        target = readable_types[0]
+    extension = item.get('imageExtension' if image_only else 'extension') or 'bin'
+    if not extension.isalnum() or len(extension) > 20:
+        extension = 'bin'
+    return {'op': 'read', 'type': target}, 'clipboard.' + extension
+
+
+def clipboard_files(source, env, image_only):
+    if image_only and not source and sys.platform.startswith('linux'):
+        with subprocess.Popen([PROVIDERS / 'desktop', 'image-file'], env=env,
+                              stdout=subprocess.PIPE) as child, child.stdout as stream:
+            header = receive(stream, 32768)
+            if header.get('ok') is not True:
+                raise ValueError(header.get('error', 'desktop clipboard request failed'))
+            yield header['name'], header, stream
+            if child.wait() != 0:
+                raise ValueError('desktop clipboard transfer failed')
+        return
+
+    with response(source, {'op': 'list'}) as (manifest, _):
+        items = manifest['items']
+        generation = manifest['generation']
+    selected = enumerate(items)
+    if image_only:
+        # A copied file takes precedence over its preview, even on a separate item.
+        original = next(((i, item) for i, item in enumerate(items) if item.get('fileReference')), None)
+        if original is None:
+            original = next(((i, item) for i, item in enumerate(items)
+                             if readable(item, item.get('imageType'))), None)
+        if original is None:
+            raise ValueError('no copied file or readable image on the clipboard')
+        selected = [original]
+    yield from item_payloads(source, generation, selected, image_only)
+
+
+def item_payloads(source, generation, selected, image_only):
+    for index, item in selected:
+        request, name = file_representation(item, image_only)
+        with response(source, dict(request, item=index, generation=generation)) as (header, stream):
+            yield name, header, stream
+
+
+def temp_parent():
+    parent = Path(tempfile.gettempdir()) / f'dotfiles-clipboard-{os.getuid()}'
+    parent.mkdir(mode=0o700, exist_ok=True)
+    info = parent.lstat()
+    if info.st_uid != os.getuid() or not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077:
+        raise ValueError(f'expected a private clipboard directory at {parent}')
+    cutoff = time.time() - 86400
+    for folder in parent.glob('clipboard-*'):
+        try:
+            fd = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                if os.fstat(fd).st_mtime < cutoff:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    shutil.rmtree(folder)
+            finally:
+                os.close(fd)
+        except (FileNotFoundError, BlockingIOError):
+            pass
+    return parent
+
+
+def materialize(directory, null, payloads):
+    folder = Path(tempfile.mkdtemp(prefix='clipboard-', dir=directory or temp_parent())).absolute()
+    paths = []
+    fd = os.open(folder, os.O_DIRECTORY)
+    try:
+        if directory is None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        for name, header, stream in payloads:
+            if not name or name in ('.', '..') or '/' in name or '\0' in name:
+                raise ValueError('invalid clipboard filename')
+            if not null:
+                name = ''.join(c if c.isprintable() else '_' for c in name)
+            path = folder / name
+            if path.exists():
+                subdir = Path(tempfile.mkdtemp(dir=folder))
+                path = subdir / name
+            with path.open('xb') as output:
+                copy_payload(header, stream, output)
+            paths.append(os.fsencode(path))
+        if not paths:
+            raise ValueError('clipboard is empty')
+        os.utime(folder, None)
+        return paths
+    except BaseException:
+        shutil.rmtree(folder)
+        raise
+    finally:
+        os.close(fd)
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument('--client-pid', type=int, help='use this tmux client')
+    sub = args.add_subparsers(dest='action', required=True)
+    sub.add_parser('list', help='list clipboard items, native types and generation as JSON')
+    for op, desc in [('read', 'write a native representation to stdout'),
+                     ('file', 'write a copied file to stdout')]:
+        p = sub.add_parser(op, help=desc)
+        p.add_argument('--item', type=int, default=0, help='zero-based item index')
+        p.add_argument('--generation', type=int, help='require the generation returned by list')
+        if op == 'read':
+            p.add_argument('type', help='exact native type returned by list')
+    p = sub.add_parser('text', help='write plain text as UTF-8')
+    p.add_argument('--tmux-register', action='store_true',
+                   help='use tmux’s own copy buffer when the client has no shared socket')
+    p = sub.add_parser('save', help='save each copied file or an offered byte representation and print its local path')
+    p.add_argument('--directory', help='parent for a private folder to keep; default temp copies expire on a later save after 24h')
+    p.add_argument('--null', action='store_true', help='separate paths with NUL bytes')
+    p.add_argument('--image', action='store_true', help='save just the first copied file or an offered image in its native format')
+    if sys.argv[1:2] == ['_serve'] and len(sys.argv) == 3:
+        start_server(sys.argv[2])
+        return 0
+    if sys.argv[1:2] == ['_gui'] and len(sys.argv) >= 3:
+        return runpy.run_path(str(PROVIDERS / 'gui.py'))['session'](sys.argv[2:], globals())
+    args = args.parse_args()
+    source, env = client_source(args.client_pid, getattr(args, 'tmux_register', False))
+    if args.action == 'text' and args.tmux_register and source in (None, 'native'):
+        os.execlp('tmux', 'tmux', 'save-buffer', '-')
+    if not source and args.action in ('text', 'save'):
+        env = dict(env)
+        env.pop('WAYLAND_SOCKET', None)  # The descriptor belongs to the original process.
+        if args.action == 'text':
+            if sys.platform == 'darwin':
+                raise ValueError('no clipboard shared by this SSH client')
+            cmd = str(PROVIDERS / 'desktop')
+            os.execve(cmd, [cmd, args.action], env)
+    if args.action == 'save':
+        with contextlib.closing(clipboard_files(source, env, args.image)) as payloads:
+            paths = materialize(args.directory, args.null, payloads)
+        separator = b'\0' if args.null else b'\n'
+        sys.stdout.buffer.write(separator.join(paths) + separator)
+        return 0
+    generation = getattr(args, 'generation', None)
+    if generation is None:
+        with response(source, {'op': 'list'}) as (manifest, _):
+            generation = manifest['generation']
+    if args.action == 'list':
+        print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    else:
+        if args.action == 'text':
+            item = next((i for i, entry in enumerate(manifest['items']) if entry.get('textType')), None)
+            if item is None:
+                raise ValueError('no text on the clipboard')
+            request = {'op': args.action, 'item': item}
+        else:
+            request = {'op': args.action, 'item': args.item}
+            if args.action == 'read':
+                request['type'] = args.type
+        with response(source, dict(request, generation=generation)) as (header, stream):
+            copy_payload(header, stream, sys.stdout.buffer)
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except BrokenPipeError:
+        sys.exit(1)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f'clipboard: {error}', file=sys.stderr)
+        sys.exit(2)

@@ -1,21 +1,2 @@
-#!/usr/bin/env bash
-
-paste_from_clipboard() {
-	case "$(uname -a)" in
-	*WSL*)
-		powershell.exe -command "Get-Clipboard"
-		;;
-	*Darwin*)
-		pbpaste
-		;;
-	*)
-		xclip -selection clipboard -o
-		;;
-	esac
-}
-
-if [ -n "$TMUX" ]; then
-	tmux save-buffer - 2>/dev/null || paste_from_clipboard
-else
-	paste_from_clipboard
-fi
+#!/bin/sh
+exec "$(dirname "$0")/clipboard" text

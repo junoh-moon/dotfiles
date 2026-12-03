@@ -1,65 +1,8 @@
 #!/bin/sh
-
-# X11 클립보드의 이미지를 PNG 파일로 저장하고 그 경로를 출력한다.
-# 에이전트 TUI(Claude Code, Codex, opencode)는 붙여넣은 이미지 경로를 이미지로 첨부한다.
-#
-# 사용법: imgFromClip [tmux_client_pid]
-#   인자 없음: 현재 셸의 DISPLAY를 쓴다.
-#   인자 있음: 그 tmux 클라이언트(= 키를 누른 SSH 접속)의 DISPLAY/XAUTHORITY를 쓴다.
-#             tmux 안의 프로세스는 시작 시점의 DISPLAY를 들고 있어서, SSH 재접속 후에는
-#             죽었거나 다른 접속의 디스플레이를 가리키기 때문이다.
-
-if [ -n "$1" ]; then
-	environ="/proc/$1/environ"
-	if [ ! -r "$environ" ]; then
-		echo "imgFromClip: cannot read $environ" >&2
-		exit 1
-	fi
-	unset DISPLAY XAUTHORITY
-	for name in DISPLAY XAUTHORITY; do
-		value="$(tr '\0' '\n' < "$environ" | sed -n "s/^$name=//p")"
-		[ -n "$value" ] && export "$name=$value"
-	done
-fi
-
-if [ -z "$DISPLAY" ]; then
-	echo 'imgFromClip: DISPLAY is not set (connect with X11 forwarding)' >&2
-	exit 1
-fi
-
-# 에이전트가 나중에 다시 읽을 수 있으므로 바로 지우지 않고, 하루 넘게 지난 것만 정리한다.
-dir="${TMPDIR:-/tmp}/clipimg-$(id -u)"
-mkdir -p "$dir" && chmod 700 "$dir" || exit 1
-find "$dir" -type f -mtime +0 -exec rm -f {} +
-
-file="$(mktemp "$dir/XXXXXX")" || exit 1
-# Ghostty에 포커스가 있으면 XQuartz가 CLIPBOARD_MANAGER로만 PNG를 제공할 수 있다.
-read_png() {
-	if xclip -selection clipboard -t image/png -o > "$file" 2>/dev/null && [ -s "$file" ]; then
-		return 0
-	fi
-	/usr/bin/python3 - > "$file" <<'PYTHON'
-import sys
-import tkinter
-
-root = tkinter.Tk()
-root.withdraw()
-try:
-    data = root.tk.call("selection", "get", "-selection", "CLIPBOARD_MANAGER", "-type", "image/png")
-    png = root.tk.call("binary", "format", "c*", data)
-except tkinter.TclError:
-    sys.exit("No PNG on the clipboard")
-if not png.startswith(b"\x89PNG\r\n\x1a\n"):
-    sys.exit("Invalid clipboard PNG")
-sys.stdout.buffer.write(png)
-PYTHON
-}
-
-if err="$(read_png 2>&1)" && [ -s "$file" ] &&
-	mv "$file" "$file.png"; then
-	echo "$file.png"
-else
-	rm -f "$file"
-	echo "imgFromClip: ${err:-no image in clipboard}" >&2
-	exit 1
-fi
+# Print one path to the original copied file or an offered image.
+case $# in
+	0) ;;
+	1) set -- --client-pid "$1" ;;
+	*) echo 'usage: imgFromClip [tmux_client_pid]' >&2; exit 2 ;;
+esac
+exec "$(dirname "$0")/clipboard" "$@" save --image

@@ -1,0 +1,126 @@
+#!/usr/bin/python3
+"""Read the text or original file data offered by a Linux desktop clipboard."""
+
+import json
+import mimetypes
+import os
+import shutil
+import signal
+import subprocess
+import sys
+
+from x11 import clipboard_files, open_regular
+
+
+def header(name, size):
+    signal.alarm(0)  # Clipboard lookup is complete; allow time to transfer large files.
+    sys.stdout.buffer.write((json.dumps({"ok": True, "name": name, "size": size}) + "\n").encode())
+
+
+def image_file(targets, fetch, forwarded):
+    """Write the first copied file, or one of the owner's image representations."""
+    uri_type = next((t for t in targets if t.lower() in ("text/uri-list", "x-special/gnome-copied-files")), None)
+    if uri_type:
+        uris = fetch(uri_type)
+        if forwarded and any(line.lower().startswith(b"file:") for line in uris.splitlines()):
+            raise ValueError("The copied file is on the SSH client; connect with clipssh to read its contents")
+        paths = clipboard_files(uris)
+        if paths:
+            path = paths[0]
+            if path is None:
+                raise ValueError("Copied file is unavailable or is not a regular local file")
+            source, remaining = open_regular(path)
+            with source:
+                header(os.path.basename(path), remaining)
+                while remaining:
+                    chunk = source.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        raise ValueError("Copied file was truncated during transfer")
+                    sys.stdout.buffer.write(chunk)
+                    remaining -= len(chunk)
+            return True
+
+    for target in targets:
+        mime = target.partition(";")[0].lower()
+        if mime.startswith("image/"):
+            data = fetch(target)
+            extension = mimetypes.guess_extension(mime, strict=False) or ".bin"
+            header("clipboard" + extension, len(data))
+            sys.stdout.buffer.write(data)
+            return True
+    return False
+
+
+def xquartz(kind):
+    # XQuartz exposes the Mac pasteboard through CLIPBOARD_MANAGER even when a
+    # different X11 application still owns the ordinary CLIPBOARD selection.
+    import tkinter
+
+    try:
+        root = tkinter.Tk()
+    except tkinter.TclError as error:
+        raise ValueError("Cannot connect to the forwarded X display") from error
+    root.withdraw()
+
+    def get(target):
+        return root.tk.call("selection", "get", "-selection", "CLIPBOARD_MANAGER", "-type", target)
+
+    try:
+        if kind == "text":
+            for target in ("UTF8_STRING", "STRING"):
+                try:
+                    value = get(target)
+                except tkinter.TclError:
+                    continue
+                sys.stdout.buffer.write(value.encode("utf-8"))
+                return True
+            return False
+        # For non-text 8-bit selection targets Tk returns a list of byte values.
+        return image_file(root.tk.splitlist(get("TARGETS")),
+                          lambda t: root.tk.call("binary", "format", "c*", get(t)), True)
+    except tkinter.TclError as error:
+        raise ValueError("Cannot read the requested XQuartz clipboard data") from error
+    finally:
+        root.destroy()
+
+
+def read(kind):
+    ssh = bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
+    if not ssh and os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
+        def fetch(target):
+            return subprocess.check_output(["wl-paste", "--no-newline", "--type", target], timeout=5)
+        if kind == "text":
+            sys.stdout.buffer.write(fetch("text"))
+            return True
+        types = subprocess.check_output(["wl-paste", "--list-types"], timeout=5).decode().splitlines()
+        return image_file(types, fetch, False)
+
+    if not os.environ.get("DISPLAY"):
+        raise ValueError("No clipboard display available")
+    if ssh and shutil.which("xdpyinfo"):
+        extensions = subprocess.check_output(["xdpyinfo"], timeout=5)
+        if b"Apple-WM" in extensions.split():
+            return xquartz(kind)
+
+    def fetch(target):
+        return subprocess.check_output(["xclip", "-selection", "clipboard", "-t", target, "-o"], timeout=5)
+
+    if kind == "text":
+        sys.stdout.buffer.write(fetch("UTF8_STRING"))
+        return True
+    try:
+        if image_file(fetch("TARGETS").decode().splitlines(), fetch, ssh):
+            return True
+    except subprocess.CalledProcessError:
+        if not ssh:
+            raise
+    return xquartz(kind) if ssh else False
+
+
+if __name__ == "__main__":
+    try:
+        signal.alarm(12)  # Bound Tk's connection to a dead forwarded display.
+        if not read(sys.argv[1]):
+            raise ValueError("No requested data on the clipboard")
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(f"clipboard: {error}")

@@ -19,23 +19,22 @@ vim.g.mapleader = ","
 -------------------------------
 -- Clipboard
 -------------------------------
--- yank는 터미널을 거쳐 로컬(맥) 클립보드까지 나간다.
+-- yank는 터미널을 거쳐 접속한 기기의 클립보드까지 나간다.
 vim.o.clipboard = "unnamedplus"
 if vim.env.TMUX then
-  -- tmux 버퍼를 공유 저장소로 쓴다. -w가 OSC 52로 바깥 터미널의 클립보드까지 보낸다.
-  -- 로컬 클립보드를 읽어 오지는 않는다. 맥에서 복사한 내용은 터미널의 붙여넣기(Cmd+V)로 넣는다.
+  -- 복사는 OSC 52로 보낸다. 붙여넣을 때 현재 접속의 클립보드 또는 tmux 버퍼를 읽는다.
   local copy = { "tmux", "load-buffer", "-w", "-" }
-  local paste = { "tmux", "save-buffer", "-" }
+  local paste = vim.fn.executable("clipboard") == 1 and { "clipboard", "text", "--tmux-register" }
+    or { "tmux", "save-buffer", "-" }
   vim.g.clipboard = {
     name = "tmux",
     copy = { ["+"] = copy, ["*"] = copy },
     paste = { ["+"] = paste, ["*"] = paste },
   }
-elseif vim.env.SSH_TTY then
-  -- tmux 없는 SSH: 복사만 OSC 52로 보낸다.
-  -- 붙여넣기는 터미널에 클립보드를 요청하지 않고 nvim 레지스터를 쓴다.
+elseif vim.env.SSH_TTY or vim.env.DOTFILES_CLIPBOARD_SOCKET then
+  -- tmux 없는 SSH에서는 clipssh로 연결했을 때 원격 클립보드를 읽는다.
   local osc52 = require("vim.ui.clipboard.osc52")
-  local function paste()
+  local function unnamed_register()
     local lines = vim.fn.getreg('"', 1, 1)
     local regtype = vim.fn.getregtype('"'):sub(1, 1)
     -- 줄·블록 레지스터의 마지막 개행을 clipboard provider 형식으로 돌려준다.
@@ -44,6 +43,8 @@ elseif vim.env.SSH_TTY then
     end
     return { lines, regtype }
   end
+  local paste = vim.env.DOTFILES_CLIPBOARD_SOCKET and vim.fn.executable("clipboard") == 1
+    and { "clipboard", "text" } or unnamed_register
   vim.g.clipboard = {
     name = "osc52",
     copy = { ["+"] = osc52.copy("+"), ["*"] = osc52.copy("*") },
