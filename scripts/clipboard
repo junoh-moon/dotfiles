@@ -53,16 +53,20 @@ def client_environment(pid):
 def client_source(pid, tmux_register=False):
     """An old tmux pane's environment belongs to the SSH session that created it."""
     if pid is None and os.environ.get('TMUX'):
-        pane = os.environ.get('TMUX_PANE')
+        pane = os.environ.get('TMUX_PANE', '')
+        session = subprocess.check_output(
+            ['tmux', 'display-message', '-p', '-t', pane, '#{session_id}'], text=True).strip()
         listing = subprocess.check_output(
-            ['tmux', 'list-clients', '-F', '#{pane_id} #{client_pid} #{client_readonly}'],
+            ['tmux', 'list-clients', '-F', '#{pane_id} #{session_id} #{client_pid} #{client_readonly}'],
             text=True)
-        pids = [int(row[1]) for line in listing.splitlines() if len(row := line.split()) == 3
-                and row[0] == pane and row[2] == '0']
+        clients = [row for line in listing.splitlines() if len(row := line.split()) == 4 and row[3] == '0']
+        # A client focused on another pane of this session is still the pane's SSH client.
+        pids = ([int(row[2]) for row in clients if row[0] == pane]
+                or [int(row[2]) for row in clients if row[1] == session])
         if len(pids) != 1:
             if tmux_register and not any(client_environment(p).get(SOCKET_ENV) for p in pids):
                 return None, None
-            raise ValueError('expected one writable client viewing this tmux pane')
+            raise ValueError('expected one writable client on this tmux pane or its session')
         pid = pids[0]
     env = os.environ if pid is None else client_environment(pid)
     if env.get(SOCKET_ENV):
