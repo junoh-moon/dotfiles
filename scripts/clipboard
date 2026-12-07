@@ -326,7 +326,7 @@ def main():
         return runpy.run_path(str(PROVIDERS / 'gui.py'))['session'](sys.argv[2:], globals())
     args = args.parse_args()
     source, env = client_source(args.client_pid, getattr(args, 'tmux_register', False))
-    if args.action == 'text' and args.tmux_register and source in (None, 'native'):
+    if args.action == 'text' and args.tmux_register and source is None:
         os.execlp('tmux', 'tmux', 'save-buffer', '-')
     if not source and args.action in ('text', 'save'):
         env = dict(env)
