@@ -125,12 +125,10 @@ class FileLinker(Script):
                 """,
             )
             # 홈 폴더 trust는 대화창에서 승인해도 저장되지 않으므로 기록을 직접 넣는다.
-            self.shell.exec(
+            self.shell.exec_list(
                 "Trusting home folder in claude code",
-                f"""
-                [ ! -f "{HOME}/.claude.json" ] && echo '{{}}' > "{HOME}/.claude.json" || true
-                yq -i -p json -o json '.projects[strenv(HOME)].hasTrustDialogAccepted = true' "{HOME}/.claude.json"
-                """,
+                f"[ -f {HOME}/.claude.json ] || echo '{{}}' > {HOME}/.claude.json",
+                f"yq -i -p json -o json '.projects[strenv(HOME)].hasTrustDialogAccepted = true' {HOME}/.claude.json",
             )
             with open(f"{proj_root}/config/claude-code/mcp.json") as f:
                 mcp_list = json.load(f)
