@@ -14,5 +14,9 @@
 - Prefer the minimal fix; do not refactor structure alongside a bug fix. In review loops accept only findings that matter in realistic use, and push back on over-engineering.
 - During review→fix loops, run a simplification pass (e.g. `/simplify`) every round or two so patches do not erode code quality.
 - Before `kubectl/helm apply`, run diff-command and show the result.
+- Worktree를 만들 때는 `$(git rev-parse --show-toplevel)/.worktrees/<worktree>` 형태로 생성합니다.
+- After each PR is merged, cleanup the worktree.
+
+
 
 -----
