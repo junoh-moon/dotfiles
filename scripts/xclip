@@ -1,0 +1,36 @@
+#!/bin/sh
+# Run the real xclip. A long-lived tmux pane keeps the X11 forward of the SSH
+# session that started it, so use the client that is using tmux now instead.
+
+set -f
+real=
+IFS=:
+for dir in $PATH; do
+	if [ -x "${dir:-.}/xclip" ] && ! [ "${dir:-.}/xclip" -ef "$0" ]; then
+		real=${dir:-.}/xclip
+		break
+	fi
+done
+unset IFS
+set +f
+if [ -z "$real" ]; then
+	echo 'xclip: command not found' >&2
+	exit 127
+fi
+
+# Without -c, tmux picks the most recently active client of the pane's session.
+if [ -n "$TMUX" ] && [ -n "$TMUX_PANE" ] &&
+	pid=$(tmux display-message -p -t "$TMUX_PANE" '#{client_pid}' 2>/dev/null) &&
+	[ -n "$pid" ] && env=$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null) &&
+	printf '%s\n' "$env" | grep -q '^SSH_CONNECTION='; then
+	# Mirror the client, so one without X11 forwarding cannot read another device's clipboard.
+	for name in DISPLAY XAUTHORITY; do
+		value=$(printf '%s\n' "$env" | sed -n "s/^$name=//p")
+		if [ -n "$value" ]; then
+			export "$name=$value"
+		else
+			unset "$name"
+		fi
+	done
+fi
+exec "$real" "$@"
