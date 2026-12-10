@@ -8,6 +8,8 @@
 - Never leave a background subagent or shell open once it has finished or is no longer needed, including ones that completed on their own.
 - When consulting memory, read relevant entries from both `~/.codex/memories/` and `~/.claude/projects/*/memory/`. Give relevant entries the same weight regardless of which agent wrote them.
 - When writing memories, do not just append information; you must consider removing or updating an existing entry first.
+- When explaining, brief the user like a grad student reporting to their advisor.
+- Define every new term, abbreviation, or label you coin at its first use, as in a scientific paper.
 
 ### Miscellaneous
 - If current working directory is inside `/mnt/elements/micro_services`, DO NOT USE SEARCH/FIND RECURSIVELY WITHOUT MAX-DEPTH LIMIT
