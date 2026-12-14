@@ -8,6 +8,48 @@ source "$HOME"/.shinit
 alias ds="{du -sh *; du -sh ./} | sort -h " #diskspace
 alias normalize_unicode='convmv -r -f utf-8 -t utf-8 --notest --nfc'
 
+# Only the full-screen CLI needs a private clipboard. Parse a copy of its
+# arguments so the original command line (including empty values) stays intact.
+_vclip_opencode_ready() {
+	local executable=$1 shared=yes disabled
+	shift
+	while (( $# )); do
+		case $1 in
+			--standalone|--server=*) shared=no ;;
+			--server) shared=no; shift ;;
+			--session|-s|--prompt|-p|--log-level) shift ;;
+			--session=*|--prompt=*|--log-level=*|--continue|-c|--auto|--print-logs) ;;
+			-*|upgrade|update|uninstall|acp|api|debug|auth|mcp|plugin|models|stats|mini|run|session|service|reload|machine|pair|serve) return 1 ;;
+			*) [[ -d $1 ]] || return 1 ;;
+		esac
+		(( $# )) || return 1
+		shift
+	done
+
+	# Explicit service start ignores "disabled". Never let an uncertain
+	# preflight start the shared server under a short-lived virtual DISPLAY.
+	[[ $shared == yes ]] || return 0
+	disabled=$("$executable" service get disabled 2>/dev/null) || return 1
+	case $disabled in
+		true) return 0 ;;
+		false) "$executable" service start >/dev/null 2>&1 ;;
+		*) return 1 ;;
+	esac
+}
+
+opencode() {
+	local real_executable
+	if [[ $- == *i* && -t 0 && -t 1 && -n ${TMUX-} && -n ${TMUX_PANE-} &&
+		-z ${OPENCODE-}${OPENCODE_SESSION_ID-}${VCLIP_ACTIVE-} ]] &&
+		command -v vclip >/dev/null &&
+		real_executable=$(unset -f opencode; command -v opencode) &&
+		_vclip_opencode_ready "$real_executable" "$@"; then
+		VCLIP_ACTIVE=1 vclip "$real_executable" "$@"
+	else
+		command opencode "$@"
+	fi
+}
+
 backup() {
 	case $1 in
 		-h|--help|'')
