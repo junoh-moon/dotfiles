@@ -9,12 +9,26 @@ fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 home=$(mktemp -d)
-trap 'rm -rf "$home"' EXIT
+env -i SSH_CONNECTION='127.0.0.1 12345 127.0.0.1 22' /bin/sleep 60 &
+ssh_pid=$!
+env -i SSH_CONNECTION='127.0.0.1 12346 127.0.0.1 22' /bin/sleep 60 &
+other_pid=$!
+env -i /bin/sleep 60 &
+local_pid=$!
+trap 'kill "$ssh_pid" "$other_pid" "$local_pid"; wait; rm -rf "$home"' EXIT
 cd "$home"
 touch .shinit
 mkdir bin 'a directory' run
 cp "$root/.common.shrc" .
 
+cat >bin/hostname <<'EOF'
+#!/bin/sh
+[ "$1" = -s ] && echo "$TEST_HOST"
+EOF
+cat >bin/tmux <<'EOF'
+#!/bin/sh
+[ "$1" = list-clients ] && printf '%s\n' "$CLIENTS"
+EOF
 cat >bin/opencode <<'EOF'
 #!/bin/bash
 [[ $PWD == "$HOME" && $XAUTHORITY == original ]] || exit 99
@@ -47,6 +61,7 @@ check() {
 	# A real pseudo-terminal distinguishes interactive launches from pipes.
 	env -i HOME="$home" PATH="$home/bin:/usr/bin:/bin" SHELL=/bin/bash \
 		TMUX="${socket-test}" TMUX_PANE=%1 OPENCODE="${nested-}" \
+		TEST_HOST="${host-n100}" CLIENTS="${clients-$ssh_client}" SSH_CONNECTION="${stale-}" \
 		VCLIP_ACTIVE="${active-}" OPENCODE_SESSION_ID="${session-}" \
 		DISPLAY=original XAUTHORITY=original DISABLED="${disabled-false}" \
 		START_STATUS="${start-0}" "$shell" "${opts[@]}" "${interactive--i}" \
@@ -60,10 +75,18 @@ check() {
 
 shared=$'get original\nstart original\napp private'
 direct='app original'
+ssh_client="$ssh_pid %1 0 attached,focused"
 for shell in bash zsh; do
 	opts=(--noprofile --norc)
 	[[ $shell == bash ]] || opts=(-f)
 	check "$shared"
+	host=laptop check "$direct"
+	clients="$local_pid %1 0 attached" stale='127.0.0.1 54321 127.0.0.1 22' check "$direct"
+	clients='' check "$direct"
+	clients="$ssh_pid %2 0 attached" check "$direct"
+	clients="$ssh_pid %1 1 attached,read-only" check "$direct"
+	clients="$ssh_pid %1 0 attached,active-pane" check "$direct"
+	clients="$ssh_client"$'\n'"$other_pid %1 0 attached,focused" check "$shared"
 	check "$shared" --continue
 	check "$shared" --session 'session id'
 	check "$shared" 'a directory'

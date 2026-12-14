@@ -8,6 +8,19 @@ source "$HOME"/.shinit
 alias ds="{du -sh *; du -sh ./} | sort -h " #diskspace
 alias normalize_unicode='convmv -r -f utf-8 -t utf-8 --notest --nfc'
 
+# A pane can outlive its SSH connection. Check the attached clients, leaving
+# the choice between multiple candidates to vclip at paste time.
+_vclip_ssh_pane() {
+	local pid pane ro flags
+	[[ $(hostname -s) == n100 ]] || return 1
+	while read -r pid pane ro flags; do
+		[[ $pane == "$TMUX_PANE" && $ro == 0 && ,$flags, == *,attached,* &&
+			,$flags, != *,active-pane,* ]] || continue
+		grep -zq '^SSH_CONNECTION=.' "/proc/$pid/environ" 2>/dev/null && return 0
+	done < <(tmux list-clients -F '#{client_pid} #{pane_id} #{client_readonly} #{client_flags}' 2>/dev/null)
+	return 1
+}
+
 # Only the full-screen CLI needs a private clipboard. Parse a copy of its
 # arguments so the original command line (including empty values) stays intact.
 _vclip_opencode_ready() {
@@ -26,6 +39,7 @@ _vclip_opencode_ready() {
 		shift
 	done
 
+	_vclip_ssh_pane || return 1
 	# Explicit service start ignores "disabled". Never let an uncertain
 	# preflight start the shared server under a short-lived virtual DISPLAY.
 	[[ $shared == yes ]] || return 0
