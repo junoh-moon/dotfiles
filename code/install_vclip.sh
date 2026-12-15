@@ -10,10 +10,15 @@ esac
 
 base=https://github.com/junoh-moon/vclip/releases/latest/download
 dir=$(mktemp -d /tmp/vclip-install.XXXXXXXX)
-trap 'rm -rf "$dir"' EXIT
+stage=
+trap 'rm -rf "$dir"; rm -f "$stage"' EXIT
 cd "$dir"
 for file in "$asset" SHA256SUMS; do
 	curl -fsSL --retry 2 "$base/$file" >"$file"
 done
 grep "  $asset\$" SHA256SUMS | sha256sum -c -
-install -DCm755 "$asset" "$HOME/.local/bin/vclip"
+bin=$HOME/.local/bin
+mkdir -p "$bin"
+stage=$(mktemp "$bin/.vclip.XXXXXXXX")
+install -m755 "$asset" "$stage"
+mv -fT "$stage" "$bin/vclip"

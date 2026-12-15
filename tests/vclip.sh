@@ -145,6 +145,16 @@ install_for Linux x86_64
 install_for Linux aarch64
 install_for Linux arm64
 [[ -x $binary && $(<"$binary") == arm64 ]]
+# Simulate an interrupted copy after the destination has been truncated.
+cat >bin/install <<'EOF'
+#!/bin/bash
+printf 'partial' >"${!#}"
+exit 1
+EOF
+chmod +x bin/install
+if install_for Linux x86_64 >/dev/null 2>&1; then exit 1; fi
+[[ $(<"$binary") == arm64 ]] || { echo 'interrupted update damaged vclip' >&2; exit 1; }
+rm bin/install
 printf 'corrupted' >assets/vclip-linux-amd64
 if install_for Linux x86_64 >/dev/null 2>&1; then exit 1; fi
 [[ $(<"$binary") == arm64 ]]
