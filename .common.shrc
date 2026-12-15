@@ -12,7 +12,7 @@ alias normalize_unicode='convmv -r -f utf-8 -t utf-8 --notest --nfc'
 # the choice between multiple candidates to vclip at paste time.
 _vclip_ssh_pane() {
 	local pid pane ro flags
-	[[ $(hostname -s) == n100 ]] || return 1
+	[[ $(uname -s) == Linux ]] || return 1
 	while read -r pid pane ro flags; do
 		[[ $pane == "$TMUX_PANE" && $ro == 0 && ,$flags, == *,attached,* &&
 			,$flags, != *,active-pane,* ]] || continue

@@ -24,7 +24,7 @@ class RedhatPackageManager(PackageManager):
 		tar vim git gcc curl wget tmux make gzip zip unzip
 		clang clang-tools-extra ctags cmake jq
 		python3 python3*-devel python3-pip
-		tree htop
+		tree htop xorg-x11-xauth xorg-x11-server-Xvfb
 		gzip gem prename
 		""".split()
 

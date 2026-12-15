@@ -21,9 +21,21 @@ touch .shinit
 mkdir bin 'a directory' run
 cp "$root/.common.shrc" .
 
-cat >bin/hostname <<'EOF'
+cat >bin/uname <<'EOF'
 #!/bin/sh
-[ "$1" = -s ] && echo "$TEST_HOST"
+case "$1" in
+	-s) echo "$TEST_OS" ;;
+	-m) echo "$TEST_ARCH" ;;
+	*) exec /usr/bin/uname "$@" ;;
+esac
+EOF
+cat >bin/curl <<'EOF'
+#!/bin/bash
+url=${!#}
+case "$url" in
+	https://github.com/junoh-moon/vclip/releases/latest/download/*) cat "$HOME/assets/${url##*/}" ;;
+	*) exit 2 ;;
+esac
 EOF
 cat >bin/tmux <<'EOF'
 #!/bin/sh
@@ -61,7 +73,7 @@ check() {
 	# A real pseudo-terminal distinguishes interactive launches from pipes.
 	env -i HOME="$home" PATH="$home/bin:/usr/bin:/bin" SHELL=/bin/bash \
 		TMUX="${socket-test}" TMUX_PANE=%1 OPENCODE="${nested-}" \
-		TEST_HOST="${host-n100}" CLIENTS="${clients-$ssh_client}" SSH_CONNECTION="${stale-}" \
+		TEST_OS="${os-Linux}" CLIENTS="${clients-$ssh_client}" SSH_CONNECTION="${stale-}" \
 		VCLIP_ACTIVE="${active-}" OPENCODE_SESSION_ID="${session-}" \
 		DISPLAY=original XAUTHORITY=original DISABLED="${disabled-false}" \
 		START_STATUS="${start-0}" "$shell" "${opts[@]}" "${interactive--i}" \
@@ -80,7 +92,7 @@ for shell in bash zsh; do
 	opts=(--noprofile --norc)
 	[[ $shell == bash ]] || opts=(-f)
 	check "$shared"
-	host=laptop check "$direct"
+	os=Darwin check "$direct"
 	clients="$local_pid %1 0 attached" stale='127.0.0.1 54321 127.0.0.1 22' check "$direct"
 	clients='' check "$direct"
 	clients="$ssh_pid %2 0 attached" check "$direct"
@@ -115,3 +127,28 @@ for shell in bash zsh; do
 	mv bin/saved bin/vclip
 	echo "$shell: OK"
 done
+
+install_for() {
+	env -i HOME="$home" PATH="$home/bin:/usr/bin:/bin" TEST_OS="$1" TEST_ARCH="$2" \
+		bash "$root/code/install_vclip.sh"
+}
+mkdir assets
+printf 'amd64' >assets/vclip-linux-amd64
+printf 'arm64' >assets/vclip-linux-arm64
+(cd assets && sha256sum vclip-linux-* >SHA256SUMS)
+binary=$home/.local/bin/vclip
+install_for Darwin arm64
+install_for Linux unknown
+[[ ! -e $binary ]]
+install_for Linux x86_64
+[[ -x $binary && $(<"$binary") == amd64 ]]
+install_for Linux aarch64
+install_for Linux arm64
+[[ -x $binary && $(<"$binary") == arm64 ]]
+printf 'corrupted' >assets/vclip-linux-amd64
+if install_for Linux x86_64 >/dev/null 2>&1; then exit 1; fi
+[[ $(<"$binary") == arm64 ]]
+rm assets/SHA256SUMS
+if install_for Linux x86_64 >/dev/null 2>&1; then exit 1; fi
+[[ $(<"$binary") == arm64 ]]
+echo 'release installation: OK'

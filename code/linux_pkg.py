@@ -27,11 +27,10 @@ class LinuxAMD64(Script, GithubDownloadable):
     def run(self):
         self._mkdir(f"{self.HOME}/.local/bin")
 
-        if (self.HOME / "vclip/go.mod").is_file():
-            self.shell.exec(
-                "Installing vclip from local checkout",
-                'cd "$HOME/vclip" && CGO_ENABLED=0 go build -o "$HOME/.local/bin/vclip" .',
-            )
+        self.shell.exec(
+            "Installing vclip",
+            f'bash "{self.proj_root}/code/install_vclip.sh"',
+        )
 
         self.shell.exec(
             "Installing rust",
