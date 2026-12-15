@@ -37,10 +37,24 @@ class GithubDownloadable:
             return "false"  # Returns `false` command to fail fast
         return self.dl_cmd(link, strip, binpath, tar_extract_flags)
 
-    def github_dl_single_cmd(self, user_repo: str, suffix: str, fullpath: str):
+    def github_dl_single_cmd(
+        self, user_repo: str, suffix: str, fullpath: str, *, sha256sums: bool = False
+    ):
         link = self.get_download_link(user_repo, suffix)
         if not link:
             return "false"
+        if sha256sums:
+            base, asset = link.rsplit("/", 1)
+            return f"""set -eo pipefail
+tmp=$(mktemp "{fullpath}.XXXXXXXX")
+trap 'rm -f "$tmp"' EXIT
+curl -fsSL "{link}" -o "$tmp"
+curl -fsSL "{base}/SHA256SUMS" |
+    awk -v file="$tmp" '$2 == "{asset}" {{print $1 "  " file}}' |
+    sha256sum -c -
+chmod 755 "$tmp"
+mv -fT "$tmp" "{fullpath}"
+"""
         return f"curl -L {link} -o {fullpath} && chmod +x {fullpath}"
 
     def github_install_dmg(self, user_repo: str, suffix: str, app: str):

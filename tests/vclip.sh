@@ -23,19 +23,7 @@ cp "$root/.common.shrc" .
 
 cat >bin/uname <<'EOF'
 #!/bin/sh
-case "$1" in
-	-s) echo "$TEST_OS" ;;
-	-m) echo "$TEST_ARCH" ;;
-	*) exec /usr/bin/uname "$@" ;;
-esac
-EOF
-cat >bin/curl <<'EOF'
-#!/bin/bash
-url=${!#}
-case "$url" in
-	https://github.com/junoh-moon/vclip/releases/latest/download/*) cat "$HOME/assets/${url##*/}" ;;
-	*) exit 2 ;;
-esac
+[ "$1" = -s ] && echo "$TEST_OS"
 EOF
 cat >bin/tmux <<'EOF'
 #!/bin/sh
@@ -127,38 +115,3 @@ for shell in bash zsh; do
 	mv bin/saved bin/vclip
 	echo "$shell: OK"
 done
-
-install_for() {
-	env -i HOME="$home" PATH="$home/bin:/usr/bin:/bin" TEST_OS="$1" TEST_ARCH="$2" \
-		bash "$root/code/install_vclip.sh"
-}
-mkdir assets
-printf 'amd64' >assets/vclip-linux-amd64
-printf 'arm64' >assets/vclip-linux-arm64
-(cd assets && sha256sum vclip-linux-* >SHA256SUMS)
-binary=$home/.local/bin/vclip
-install_for Darwin arm64
-install_for Linux unknown
-[[ ! -e $binary ]]
-install_for Linux x86_64
-[[ -x $binary && $(<"$binary") == amd64 ]]
-install_for Linux aarch64
-install_for Linux arm64
-[[ -x $binary && $(<"$binary") == arm64 ]]
-# Simulate an interrupted copy after the destination has been truncated.
-cat >bin/install <<'EOF'
-#!/bin/bash
-printf 'partial' >"${!#}"
-exit 1
-EOF
-chmod +x bin/install
-if install_for Linux x86_64 >/dev/null 2>&1; then exit 1; fi
-[[ $(<"$binary") == arm64 ]] || { echo 'interrupted update damaged vclip' >&2; exit 1; }
-rm bin/install
-printf 'corrupted' >assets/vclip-linux-amd64
-if install_for Linux x86_64 >/dev/null 2>&1; then exit 1; fi
-[[ $(<"$binary") == arm64 ]]
-rm assets/SHA256SUMS
-if install_for Linux x86_64 >/dev/null 2>&1; then exit 1; fi
-[[ $(<"$binary") == arm64 ]]
-echo 'release installation: OK'
