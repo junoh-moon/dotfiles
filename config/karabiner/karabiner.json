@@ -147,7 +147,7 @@
                         ]
                     },
                     {
-                        "description": "Type ` instead of ₩ in Apple 2-Set Korean",
+                        "description": "Change Won (₩) to grave accent (`) in Korean layout.",
                         "manipulators": [
                             {
                                 "conditions": [
@@ -167,7 +167,7 @@
                                     {
                                         "input_sources": [
                                             {
-                                                "input_source_id": "^com\\.apple\\.inputmethod\\.Korean\\.2SetKorean$"
+                                                "language": "ko"
                                             }
                                         ],
                                         "type": "input_source_if"
@@ -180,7 +180,7 @@
                                 "to": [
                                     {
                                         "key_code": "grave_accent_and_tilde",
-                                        "modifiers": ["left_option"]
+                                        "modifiers": ["right_option"]
                                     }
                                 ],
                                 "type": "basic"

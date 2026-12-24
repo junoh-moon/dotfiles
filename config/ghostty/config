@@ -1,5 +1,6 @@
 font-family = Delugia Light
 font-size = 16
 theme = Ayu Light
-macos-option-as-alt = true
+# Right Option stays a macOS modifier: Karabiner uses it to type ` in Korean.
+macos-option-as-alt = left
 shell-integration-features = ssh-terminfo,ssh-env
