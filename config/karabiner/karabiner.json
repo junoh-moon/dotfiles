@@ -147,6 +147,47 @@
                         ]
                     },
                     {
+                        "description": "Type ` instead of ₩ in Apple 2-Set Korean",
+                        "manipulators": [
+                            {
+                                "conditions": [
+                                    {
+                                        "bundle_identifiers": [
+                                            "com.parallels.desktop",
+                                            "com.parallels.vm",
+                                            "com.parallels.desktop.console",
+                                            "com.parallels.winapp.",
+                                            "com.microsoft.rdc.macos",
+                                            "com.p5sys.jump.mac.viewer.web",
+                                            "com.p5sys.jump.mac.viewer",
+                                            "org.xquartz.X11"
+                                        ],
+                                        "type": "frontmost_application_unless"
+                                    },
+                                    {
+                                        "input_sources": [
+                                            {
+                                                "input_source_id": "^com\\.apple\\.inputmethod\\.Korean\\.2SetKorean$"
+                                            }
+                                        ],
+                                        "type": "input_source_if"
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "grave_accent_and_tilde",
+                                    "modifiers": { "optional": ["caps_lock"] }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "grave_accent_and_tilde",
+                                        "modifiers": ["left_option"]
+                                    }
+                                ],
+                                "type": "basic"
+                            }
+                        ]
+                    },
+                    {
                         "description": "Alt + Enter to fullscreen",
                         "manipulators": [
                             {
