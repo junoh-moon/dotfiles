@@ -122,7 +122,9 @@ class DebianPackageManager(PackageManager):
             "vim",
             "wget",
             "w3m",
+            "xauth",
             "xclip",
+            "xvfb",
             "zip",
             "zsh",
         ]

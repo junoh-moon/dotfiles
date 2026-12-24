@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import platform
 from argparse import (
     ArgumentParser,
     Namespace,
@@ -26,6 +27,19 @@ class LinuxAMD64(Script, GithubDownloadable):
 
     def run(self):
         self._mkdir(f"{self.HOME}/.local/bin")
+
+        machine = platform.machine().lower()
+        arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
+        if arch in ("amd64", "arm64"):
+            self.shell.exec(
+                "Installing vclip",
+                self.github_dl_single_cmd(
+                    "junoh-moon/vclip",
+                    f"vclip-linux-{arch}",
+                    f"{self.HOME}/.local/bin/vclip",
+                    sha256sums=True,
+                ),
+            )
 
         self.shell.exec(
             "Installing rust",
