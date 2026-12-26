@@ -322,7 +322,6 @@ class Mac(Script, GithubDownloadable):
             "font-d2coding",
             "font-d2coding-nerd-font",
             "font-delugia-complete",
-            "gureumkim",
             "iina",
             "ghostty",
             "itsycal",
