@@ -188,6 +188,37 @@
                         ]
                     },
                     {
+                        "description": "Escape also switches Korean to English in Ghostty.",
+                        "manipulators": [
+                            {
+                                "conditions": [
+                                    {
+                                        "bundle_identifiers": ["^com\\.mitchellh\\.ghostty$"],
+                                        "type": "frontmost_application_if"
+                                    },
+                                    {
+                                        "input_sources": [
+                                            {
+                                                "language": "ko"
+                                            }
+                                        ],
+                                        "type": "input_source_if"
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "escape",
+                                    "modifiers": { "optional": ["caps_lock"] }
+                                },
+                                "to": [
+                                    { "key_code": "spacebar", "modifiers": ["left_control", "left_option"] },
+                                    { "key_code": "escape" },
+                                    { "select_input_source": { "language": "^en$" } }
+                                ],
+                                "type": "basic"
+                            }
+                        ]
+                    },
+                    {
                         "description": "Alt + Enter to fullscreen",
                         "manipulators": [
                             {
